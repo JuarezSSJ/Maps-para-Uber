@@ -78,27 +78,31 @@ function draw(k){
 }
 function put(k,v){$('#i-'+k).value=v;draw(k);}
 
+const TIME=/\d+\s*min.*?\d+(?:[.,]\d+)?\s*k[mn]/i;
+const STOP=/verificado|aceitar|selecionar|inclu[ií]do|\(\d+\)|^\W*[a-z]?\W*\d[.,]\d{2}\b/i;
+const fix=s=>s.replace(/^R\.\s*/i,'Rua ').replace(/^Av\.\s*/i,'Avenida ').replace(/^Tv\.\s*/i,'Travessa ').replace(/\s+,/g,',').trim();
 function parse(text){
   const L=text.split('\n').map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean);
-  const pi=L.findIndex(l=>/dist[aâ]ncia/i.test(l)&&/km/i.test(l));
-  const ti=L.findIndex(l=>/viagem de/i.test(l));
-  let pick='',dest='';
-  if(pi>=0&&pi+1<L.length&&pi+1!==ti)pick=L[pi+1];
-  if(ti>=0){
-    const parts=[];
-    for(let i=ti+1;i<L.length&&parts.length<3;i++){
-      if(/selecionar|aceitar/i.test(L[i]))break;
-      parts.push(L[i]);
-      if(CEP.test(L[i]))break;
+  const T=[];
+  L.forEach((l,i)=>{if(TIME.test(l))T.push(i);});
+  const block=i=>{
+    const a=[];
+    for(let j=i+1;j<L.length&&a.length<3&&!TIME.test(L[j])&&!STOP.test(L[j]);j++){
+      if(a.length&&!/[,\-]$/.test(a[a.length-1])&&!/^[,\-]/.test(L[j]))break;
+      a.push(L[j]);
+      if(CEP.test(L[j]))break;
     }
-    dest=parts.join(' ');
+    return fix(a.join(' '));
+  };
+  let pick=T.length>0?block(T[0]):'',dest=T.length>1?block(T[1]):'';
+  if(!pick&&!dest){
+    const S=new RegExp('^'+VIA+'\\s','i'),a=[];
+    L.forEach((l,i)=>{if(S.test(l))a.push(fix(/[,\-]$/.test(l)&&L[i+1]?l+' '+L[i+1]:l));});
+    pick=a[0]||'';dest=a[1]||'';
   }
-  if(!dest){
-    const m=L.join(' ').match(new RegExp(VIA+'\\s.*?'+CEP.source,'i'));
-    if(m)dest=m[0];
-  }
-  const c=dest.match(/-\s*([^-,]+?)\s*-\s*([A-Z]{2})\b/);
-  if(pick&&c&&!pick.toLowerCase().includes(c[1].trim().toLowerCase()))pick+=`, ${c[1].trim()} - ${c[2]}`;
+  const uf=dest.match(/-\s*([^-,]+?)\s*-\s*([A-Z]{2})\b/);
+  const city=uf?`${uf[1].trim()} - ${uf[2]}`:(dest.match(/,\s*([^,]+)$/)||[])[1];
+  if(pick&&city&&!pick.toLowerCase().includes(city.split(' - ')[0].trim().toLowerCase()))pick+=`, ${city}`;
   return {pick,dest};
 }
 
