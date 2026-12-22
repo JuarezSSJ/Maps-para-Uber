@@ -16,10 +16,10 @@ body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1
 main{max-width:560px;margin:0 auto}
 h1{font-size:1.5rem;font-weight:800;letter-spacing:-.01em;margin:4px 0 14px}
 h2{font-size:1.05rem;font-weight:700;margin:0 0 10px}
-.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 14px}
-.stat{background:var(--card);border-radius:14px;padding:12px 14px}
-.stat b{display:block;font-size:1.9rem;line-height:1.15;font-weight:800;letter-spacing:-.02em}
-.stat span{display:block;color:var(--mute);font-size:.85rem}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 14px}
+.stat{background:var(--card);border-radius:12px;padding:10px 8px;min-width:0}
+.stat b{display:block;font-size:clamp(1rem,4.6vw,1.45rem);line-height:1.2;font-weight:800;letter-spacing:-.02em;white-space:nowrap}
+.stat span{display:block;color:var(--mute);font-size:.72rem;line-height:1.25;white-space:pre-line}
 .drop{display:block;border:2px dashed var(--line);border-radius:14px;padding:26px 16px;text-align:center;cursor:pointer;background:var(--card)}
 .drop strong{display:block;font-size:1.15rem}
 .drop span{color:var(--mute);font-size:.92rem}
@@ -32,8 +32,8 @@ progress{width:100%;height:6px;accent-color:var(--pick);margin:0 0 8px;display:n
 .spot.pick{--c:var(--pick)}
 .spot.dest{--c:var(--dest)}
 .spot h2{color:var(--c)}
-input[type=text]{width:100%;min-height:48px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}
-input[type=text]:focus-visible{outline:3px solid var(--c);outline-offset:1px}
+input[type=text],input[type=password]{width:100%;min-height:48px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}
+input[type=text]:focus-visible,input[type=password]:focus-visible{outline:3px solid var(--c);outline-offset:1px}
 .map{margin-top:12px;border-radius:10px;overflow:hidden;background:#0d131a}
 .map iframe{display:block;width:100%;height:260px;border:0}
 .btn{display:flex;align-items:center;justify-content:center;min-height:48px;margin-top:12px;border-radius:10px;background:var(--c);color:#10161d;font-weight:700;text-decoration:none}
@@ -41,16 +41,33 @@ input[type=text]:focus-visible{outline:3px solid var(--c);outline-offset:1px}
 .min{display:block;margin:0 0 14px;color:var(--mute);font-size:.9rem}
 .min input{margin-top:6px}
 .ok{color:#4ADE80}.low{color:#FF6B6B}.eq{color:#FFD166}
+button.btn{border:0;width:100%;font:inherit;font-weight:700;cursor:pointer}
+.btn:disabled{opacity:.6}
+#lmsg{min-height:1.4em;margin:10px 0 0;color:var(--mute)}
+#lmsg.err{color:#FF8A80}
+.foot{color:var(--mute);font-size:.85rem;text-align:center;margin:18px 0 0}
+.foot a{color:var(--pick)}
 details{color:var(--mute);font-size:.88rem}
 pre{white-space:pre-wrap;word-break:break-word}
 </style>
 </head>
 <body>
-<main>
+<main id="login" hidden>
+<h1>Corrida no Mapa</h1>
+<form id="lform" class="spot pick">
+  <h2>Entrar</h2>
+  <label class="min">Login<input id="lg" type="text" autocapitalize="none" autocomplete="username"></label>
+  <label class="min">Código de acesso<input id="cd" type="password" autocomplete="current-password"></label>
+  <button class="btn" id="lbtn" type="submit">Entrar</button>
+  <p id="lmsg" role="status"></p>
+</form>
+</main>
+<main id="app" hidden>
 <h1>Corrida no Mapa</h1>
 <div class="stats" id="stats" hidden>
-  <div class="stat"><span>Valor da corrida</span><b id="v-total">—</b></div>
-  <div class="stat"><span>Pagando por km</span><b id="v-km">—</b><span id="n-km"></span></div>
+  <div class="stat"><span>Valor</span><b id="v-total">—</b></div>
+  <div class="stat"><span>R$ por km</span><b id="v-km">—</b><span id="n-km"></span></div>
+  <div class="stat"><span>Tempo total</span><b id="v-min">—</b><span id="n-min"></span></div>
 </div>
 <label class="drop">
   <strong>Enviar print da corrida</strong>
@@ -62,6 +79,7 @@ pre{white-space:pre-wrap;word-break:break-word}
 <div id="spots"></div>
 <label class="min">Mínimo por km (R$)<input id="min" type="text" inputmode="decimal" placeholder="Ex.: 2,00" autocomplete="off"></label>
 <details><summary>Texto lido do print</summary><pre id="raw"></pre></details>
+<p class="foot"><span id="until"></span><span id="sep"> · <a href="#" id="out">Sair</a></span></p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
@@ -126,21 +144,24 @@ function parse(text){
   const kms=T.slice(0,2).map(i=>parseFloat(((L[i].match(/(\d+(?:[.,]\d+)?)\s*k[mn]/i)||[])[1]||'').replace(',','.')));
   const sum=kms.length===2&&kms.every(k=>k>0)?kms[0]+kms[1]:0;
   const calc=total!==null&&sum?total/sum:null;
-  return {pick,dest,total,perKm:uber!==null?uber:calc,calc:uber===null&&calc!==null};
+  const mm=T.slice(0,2).map(i=>{const m=L[i].match(/(?:(\d+)\s*h\w*\s*)?(\d+)\s*min/i);return m?(m[1]?+m[1]*60:0)+ +m[2]:null;});
+  const mins=mm.length===2&&mm.every(x=>x!==null)?{a:mm[0],b:mm[1],t:mm[0]+mm[1]}:null;
+  return {pick,dest,total,perKm:uber!==null?uber:calc,calc:uber===null&&calc!==null,mins};
 }
 
+const fmtMin=n=>n>=60?`${Math.floor(n/60)}h${String(n%60).padStart(2,'0')}`:`${n} min`;
 const BRL=n=>n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 let last=null;
 function paint(){
   const el=$('#v-km'),n=$('#n-km'),r=last;
   el.className='';
   if(!r||r.perKm===null){n.textContent='';return;}
-  let t=r.calc?'calculado: valor ÷ (km até o embarque + km da viagem)':'estimativa do Uber';
+  let t=r.calc?'calculado':'do Uber';
   const m=parseFloat($('#min').value.replace(',','.'));
   if(m>0){
     const a=Math.round(r.perKm*100),b=Math.round(m*100);
     el.className=a>b?'ok':a<b?'low':'eq';
-    t+=a>b?' · acima do mínimo':a<b?' · abaixo do mínimo':' · igual ao mínimo';
+    t+=a>b?'\nacima do mínimo':a<b?'\nabaixo do mínimo':'\nigual ao mínimo';
   }
   n.textContent=t;
 }
@@ -148,10 +169,13 @@ function stats(r){
   last=r;
   $('#stats').hidden=false;
   $('#v-total').textContent=r.total===null?'—':BRL(r.total);
-  $('#v-km').textContent=r.perKm===null?'—':BRL(r.perKm)+'/km';
+  $('#v-km').textContent=r.perKm===null?'—':BRL(r.perKm);
+  $('#v-min').textContent=r.mins?fmtMin(r.mins.t):'—';
+  $('#n-min').textContent=r.mins?`${fmtMin(r.mins.a)} + ${fmtMin(r.mins.b)}\nembarque + viagem`:'';
   paint();
 }
 async function run(blob){
+  if(!started)return;
   const st=$('#st'),bar=$('#bar');
   st.className='';st.textContent='Lendo o print…';$('#stats').hidden=true;bar.style.display='block';bar.value=0;
   try{
@@ -176,11 +200,74 @@ document.addEventListener('paste',e=>{
   const f=[...(e.clipboardData?.files||[])].find(f=>f.type.startsWith('image/'));
   if(f)run(f);
 });
-if(new URLSearchParams(location.search).has('shared')){
-  history.replaceState(null,'',location.pathname);
-  caches.open('shared').then(c=>c.match(new URL('shared-image',location.href).href))
-    .then(r=>r&&r.blob()).then(b=>b&&run(b)).catch(()=>{});
+function loadShared(){
+  if(new URLSearchParams(location.search).has('shared')){
+    history.replaceState(null,'',location.pathname);
+    caches.open('shared').then(c=>c.match(new URL('shared-image',location.href).href))
+      .then(r=>r&&r.blob()).then(b=>b&&run(b)).catch(()=>{});
+  }
 }
+// ===== Acesso (planilha do Google) =====
+// Cole aqui a URL do Apps Script (termina em /exec). Enquanto não trocar, o app abre sem login.
+const API_URL='COLE_AQUI_A_URL_DO_APPS_SCRIPT';
+const DAY=864e5,GRACE=2*DAY,GATE=!API_URL.includes('COLE_AQUI');
+const store={
+  get(k){try{return localStorage.getItem(k);}catch(e){return null;}},
+  set(k,v){try{localStorage.setItem(k,v);}catch(e){}},
+  del(k){try{localStorage.removeItem(k);}catch(e){}}
+};
+let started=false;
+const today=()=>new Date().toLocaleDateString('sv-SE');
+const fmt=d=>d.split('-').reverse().join('/');
+function device(){
+  let d=store.get('dev');
+  if(!d){d=(crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(16).slice(2));store.set('dev',d);}
+  return d;
+}
+function show(on,msg){
+  $('#login').hidden=on;$('#app').hidden=!on;
+  if(!on){const m=$('#lmsg');m.className=msg?'err':'';m.textContent=msg||'';}
+}
+function foot(a){
+  $('#until').textContent=!GATE?'':a&&a.until?'Acesso até '+fmt(a.until):'Acesso sem prazo';
+  $('#sep').hidden=!GATE;
+}
+function start(){if(started)return;started=true;loadShared();}
+async function verify(login,codigo){
+  const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({login,codigo,device:device()})});
+  return r.json();
+}
+async function ensure(){
+  if(!GATE){foot();show(true);start();return;}
+  let a=null;
+  try{a=JSON.parse(store.get('acc')||'null');}catch(e){}
+  if(!a){show(false);return;}
+  const age=Date.now()-a.at,vencido=a.until&&a.until<today();
+  if(age<DAY&&!vencido){foot(a);show(true);start();return;}
+  try{
+    const r=await verify(a.login,a.codigo);
+    if(r.ok){a.at=Date.now();a.until=r.ate||'';store.set('acc',JSON.stringify(a));foot(a);show(true);start();}
+    else{store.del('acc');show(false,r.msg);}
+  }catch(e){
+    if(age<GRACE&&!vencido){foot(a);show(true);start();}
+    else show(false,'Conecte à internet para validar o acesso.');
+  }
+}
+$('#lform').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const login=$('#lg').value.trim(),codigo=$('#cd').value.trim(),btn=$('#lbtn'),m=$('#lmsg');
+  if(!login||!codigo)return;
+  btn.disabled=true;m.className='';m.textContent='Verificando…';
+  try{
+    const r=await verify(login,codigo);
+    if(r.ok){store.set('acc',JSON.stringify({login,codigo,at:Date.now(),until:r.ate||''}));$('#cd').value='';await ensure();}
+    else{m.className='err';m.textContent=r.msg||'Não foi possível entrar.';}
+  }catch(err){m.className='err';m.textContent='Sem conexão. Tente de novo.';}
+  btn.disabled=false;
+});
+$('#out').addEventListener('click',e=>{e.preventDefault();store.del('acc');location.reload();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&started&&GATE)ensure();});
+ensure();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
 </body>
