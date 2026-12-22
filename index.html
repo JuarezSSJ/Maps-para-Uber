@@ -38,6 +38,9 @@ input[type=text]:focus-visible{outline:3px solid var(--c);outline-offset:1px}
 .map iframe{display:block;width:100%;height:260px;border:0}
 .btn{display:flex;align-items:center;justify-content:center;min-height:48px;margin-top:12px;border-radius:10px;background:var(--c);color:#10161d;font-weight:700;text-decoration:none}
 .btn:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.min{display:block;margin:0 0 14px;color:var(--mute);font-size:.9rem}
+.min input{margin-top:6px}
+.ok{color:#4ADE80}.low{color:#FF6B6B}.eq{color:#FFD166}
 details{color:var(--mute);font-size:.88rem}
 pre{white-space:pre-wrap;word-break:break-word}
 </style>
@@ -57,6 +60,7 @@ pre{white-space:pre-wrap;word-break:break-word}
 <p id="st" role="status"></p>
 <progress id="bar" max="1" value="0"></progress>
 <div id="spots"></div>
+<label class="min">Mínimo por km (R$)<input id="min" type="text" inputmode="decimal" placeholder="Ex.: 2,00" autocomplete="off"></label>
 <details><summary>Texto lido do print</summary><pre id="raw"></pre></details>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
@@ -126,11 +130,26 @@ function parse(text){
 }
 
 const BRL=n=>n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+let last=null;
+function paint(){
+  const el=$('#v-km'),n=$('#n-km'),r=last;
+  el.className='';
+  if(!r||r.perKm===null){n.textContent='';return;}
+  let t=r.calc?'calculado: valor ÷ (km até o embarque + km da viagem)':'estimativa do Uber';
+  const m=parseFloat($('#min').value.replace(',','.'));
+  if(m>0){
+    const a=Math.round(r.perKm*100),b=Math.round(m*100);
+    el.className=a>b?'ok':a<b?'low':'eq';
+    t+=a>b?' · acima do mínimo':a<b?' · abaixo do mínimo':' · igual ao mínimo';
+  }
+  n.textContent=t;
+}
 function stats(r){
+  last=r;
   $('#stats').hidden=false;
   $('#v-total').textContent=r.total===null?'—':BRL(r.total);
   $('#v-km').textContent=r.perKm===null?'—':BRL(r.perKm)+'/km';
-  $('#n-km').textContent=r.perKm===null?'':r.calc?'calculado: valor ÷ (km até o embarque + km da viagem)':'estimativa do Uber';
+  paint();
 }
 async function run(blob){
   const st=$('#st'),bar=$('#bar');
@@ -150,6 +169,8 @@ async function run(blob){
 }
 
 build('pick');build('dest');
+try{$('#min').value=localStorage.getItem('minkm')||'';}catch(e){}
+$('#min').addEventListener('input',()=>{try{localStorage.setItem('minkm',$('#min').value);}catch(e){}paint();});
 $('#file').addEventListener('change',e=>{const f=e.target.files[0];if(f)run(f);});
 document.addEventListener('paste',e=>{
   const f=[...(e.clipboardData?.files||[])].find(f=>f.type.startsWith('image/'));
