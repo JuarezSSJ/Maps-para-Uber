@@ -16,6 +16,10 @@ body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1
 main{max-width:560px;margin:0 auto}
 h1{font-size:1.5rem;font-weight:800;letter-spacing:-.01em;margin:4px 0 14px}
 h2{font-size:1.05rem;font-weight:700;margin:0 0 10px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 14px}
+.stat{background:var(--card);border-radius:14px;padding:12px 14px}
+.stat b{display:block;font-size:1.9rem;line-height:1.15;font-weight:800;letter-spacing:-.02em}
+.stat span{display:block;color:var(--mute);font-size:.85rem}
 .drop{display:block;border:2px dashed var(--line);border-radius:14px;padding:26px 16px;text-align:center;cursor:pointer;background:var(--card)}
 .drop strong{display:block;font-size:1.15rem}
 .drop span{color:var(--mute);font-size:.92rem}
@@ -41,6 +45,10 @@ pre{white-space:pre-wrap;word-break:break-word}
 <body>
 <main>
 <h1>Corrida no Mapa</h1>
+<div class="stats" id="stats" hidden>
+  <div class="stat"><span>Valor da corrida</span><b id="v-total">—</b></div>
+  <div class="stat"><span>Pagando por km</span><b id="v-km">—</b><span id="n-km"></span></div>
+</div>
 <label class="drop">
   <strong>Enviar print da corrida</strong>
   <span>Toque para escolher a imagem, ou compartilhe o print direto para este app</span>
@@ -103,18 +111,36 @@ function parse(text){
   const uf=dest.match(/-\s*([^-,]+?)\s*-\s*([A-Z]{2})\b/);
   const city=uf?`${uf[1].trim()} - ${uf[2]}`:(dest.match(/,\s*([^,]+)$/)||[])[1];
   if(pick&&city&&!pick.toLowerCase().includes(city.split(' - ')[0].trim().toLowerCase()))pick+=`, ${city}`;
-  return {pick,dest};
+  const money=l=>{const m=l.match(/R[S$5]\s*(\d{1,3}(?:\.\d{3})*|\d+)[,.](\d{2})\b/);return m?parseFloat(m[1].replace(/\./g,'')+'.'+m[2]):null;};
+  let total=null,uber=null;
+  for(const l of L){
+    const v=money(l);
+    if(v===null)continue;
+    if(/\/\s*k[mn]/i.test(l)){if(uber===null)uber=v;}
+    else if(total===null&&!/inclu|^\W*\+/i.test(l))total=v;
+  }
+  const kms=T.slice(0,2).map(i=>parseFloat(((L[i].match(/(\d+(?:[.,]\d+)?)\s*k[mn]/i)||[])[1]||'').replace(',','.')));
+  const sum=kms.length===2&&kms.every(k=>k>0)?kms[0]+kms[1]:0;
+  const calc=total!==null&&sum?total/sum:null;
+  return {pick,dest,total,perKm:uber!==null?uber:calc,calc:uber===null&&calc!==null};
 }
 
+const BRL=n=>n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+function stats(r){
+  $('#stats').hidden=false;
+  $('#v-total').textContent=r.total===null?'—':BRL(r.total);
+  $('#v-km').textContent=r.perKm===null?'—':BRL(r.perKm)+'/km';
+  $('#n-km').textContent=r.perKm===null?'':r.calc?'calculado: valor ÷ (km até o embarque + km da viagem)':'estimativa do Uber';
+}
 async function run(blob){
   const st=$('#st'),bar=$('#bar');
-  st.className='';st.textContent='Lendo o print…';bar.style.display='block';bar.value=0;
+  st.className='';st.textContent='Lendo o print…';$('#stats').hidden=true;bar.style.display='block';bar.value=0;
   try{
     if(!window.Tesseract)throw new Error('offline');
     const r=await Tesseract.recognize(blob,'por',{logger:m=>{if(m.status==='recognizing text')bar.value=m.progress;}});
     $('#raw').textContent=r.data.text;
-    const {pick,dest}=parse(r.data.text);
-    put('pick',pick);put('dest',dest);
+    const R=parse(r.data.text),pick=R.pick,dest=R.dest;
+    put('pick',pick);put('dest',dest);stats(R);
     st.textContent=(pick||dest)?'Confira os endereços e corrija se precisar.':'Não achei endereços no print. Digite abaixo.';
   }catch(e){
     st.className='err';
